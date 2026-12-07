@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "furycube-g11"
+dynamic = ["version"]
+description = "Open-source Linux configuration tool for the FuryCube G11 gaming mouse (DPI, buttons, RGB, macros, auto-click) - reverse engineered from the vendor app."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "DimNih", email = "dimaserlansyah5@gmail.com" }]
+keywords = [
+    "furycube", "g11", "gaming-mouse", "hid", "hidraw", "linux", "reverse-engineering",
+    "mouse-configuration", "dpi", "rgb", "macro", "pyqt6", "g-hub-alternative",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Hardware",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PyQt6>=6.4"]
+dev = ["pytest>=7", "ruff>=0.4", "PyQt6>=6.4"]
+
+[project.scripts]
+furycube-g11 = "furycube_g11.cli:main"
+furycube-g11-hub = "furycube_g11.gui:main"
+
+[project.urls]
+Homepage = "https://github.com/DimNih/FuryCube-G11-Linux"
+Documentation = "https://github.com/DimNih/FuryCube-G11-Linux/tree/main/docs"
+Issues = "https://github.com/DimNih/FuryCube-G11-Linux/issues"
+Changelog = "https://github.com/DimNih/FuryCube-G11-Linux/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "furycube_g11.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+furycube_g11 = ["assets/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501"]

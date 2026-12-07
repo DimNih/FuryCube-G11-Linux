@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Vendor binaries and decompiled output are NOT redistributed (copyright).
+# Keep them locally under reference/ for your own analysis.
+reference/
+*.exe
+*.dll
+*.rar
+ghidra_out/
