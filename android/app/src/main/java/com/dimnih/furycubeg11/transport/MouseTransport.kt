@@ -4,10 +4,27 @@ import com.dimnih.furycubeg11.protocol.G11Settings
 import com.dimnih.furycubeg11.protocol.MacroDef
 import com.dimnih.furycubeg11.protocol.TelemetryEvent
 
-enum class TransportKind(val label: String, val subtitle: String) {
-    LAN_BRIDGE("Linux LAN / Emulator Bridge", "Control the G11 plugged into your Linux PC over Wi-Fi or Emulator (10.0.2.2)"),
-    USB_OTG("USB-OTG Direct HID", "Plug the 2.4 GHz dongle or cable directly into this phone via USB-OTG"),
-    SIMULATOR("Hardware Register Simulator", "Full offline G11 packet & register emulator for testing without hardware"),
+enum class TransportKind(val label: String, val shortLabel: String, val subtitle: String) {
+    BLUETOOTH_LE(
+        "Bluetooth LE (Direct)",
+        "Bluetooth",
+        "Pair and scan directly for your G11 mouse over Bluetooth Low Energy",
+    ),
+    LAN_BRIDGE(
+        "Linux Wi-Fi / Emulator Bridge",
+        "Bridge",
+        "Control the G11 plugged into your Linux PC (Wi-Fi or 10.0.2.2)",
+    ),
+    USB_OTG(
+        "USB-OTG Cable / Dongle",
+        "USB-OTG",
+        "Plug the 2.4 GHz dongle directly into this phone via OTG adapter",
+    ),
+    SIMULATOR(
+        "Offline Simulator",
+        "Simulator",
+        "Test all mouse features safely without hardware connected",
+    ),
 }
 
 data class ConnectionStatus(
@@ -36,4 +53,3 @@ interface MouseTransport {
     suspend fun uploadMacro(slot: Int, macro: MacroDef)
     suspend fun pollTelemetry(): List<TelemetryEvent>
 }
-

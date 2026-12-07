@@ -1,5 +1,6 @@
 package com.dimnih.furycubeg11.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BluetoothSearching
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +45,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -48,7 +54,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -72,8 +81,8 @@ import com.dimnih.furycubeg11.R
 import com.dimnih.furycubeg11.protocol.G11Tables
 import com.dimnih.furycubeg11.protocol.RgbColor
 import com.dimnih.furycubeg11.transport.PacketLogEntry
+import kotlinx.coroutines.delay
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -87,7 +96,7 @@ fun HubCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = HubColors.Surface,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, HubColors.Border),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -105,6 +114,163 @@ fun HubCard(
 }
 
 @Composable
+fun SegmentedToggle(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = HubColors.Background,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, HubColors.Border),
+    ) {
+        Row(modifier = Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEachIndexed { idx, label ->
+                val sel = idx == selectedIndex
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelect(idx) },
+                    color = if (sel) HubColors.Accent else Color.Transparent,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = label,
+                        color = if (sel) Color.White else HubColors.Muted,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive visual G11 Hero Studio: shows the crisp photo of the mouse, animated RGB halo
+ * matching the current lighting mode/color, and optional battery arc.
+ */
+@Composable
+fun MouseHeroVisual(
+    lightMode: Int,
+    lightColor: RgbColor,
+    lightSpeed: Int,
+    lightBrightness: Int,
+    activeDpi: Int,
+    batteryPercent: Int?,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "heroRgb")
+    val duration = ((10 - lightSpeed.coerceIn(4, 8)) * 550).coerceAtLeast(700)
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase",
+    )
+
+    val rgbColor = when (lightMode) {
+        0 -> HubColors.BorderStrong
+        1, 2, 8 -> {
+            val base = Color(lightColor.r, lightColor.g, lightColor.b)
+            val alpha = when (lightMode) {
+                2 -> 0.25f + 0.65f * (0.5f + 0.5f * sin(phase * 2f * PI.toFloat()))
+                1 -> (lightBrightness / 8f).coerceIn(0.25f, 1f)
+                else -> if ((phase * 5).toInt() % 2 == 0) 0.9f else 0.15f
+            }
+            base.copy(alpha = alpha)
+        }
+        else -> Color.hsv((phase * 360f) % 360f, 0.85f, 0.95f)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = HubColors.Background,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, HubColors.Border),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val r = size.minDimension * 0.44f
+                // Subtle flat telemetry ring around the mouse photo
+                drawCircle(
+                    color = HubColors.Border,
+                    radius = r,
+                    center = c,
+                    style = Stroke(width = 6f),
+                )
+                drawCircle(
+                    color = rgbColor.copy(alpha = if (lightMode == 0) 0.35f else 0.75f),
+                    radius = r - 10f,
+                    center = c,
+                    style = Stroke(width = 4f),
+                )
+                if (batteryPercent != null) {
+                    drawArc(
+                        color = if (batteryPercent > 20) HubColors.Success else HubColors.Danger,
+                        startAngle = -90f,
+                        sweepAngle = (batteryPercent.coerceIn(0, 100) / 100f) * 360f,
+                        useCenter = false,
+                        topLeft = Offset(c.x - r, c.y - r),
+                        size = Size(r * 2, r * 2),
+                        style = Stroke(width = 6f, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Image(
+                painter = painterResource(id = R.drawable.g11_mouse_clean),
+                contentDescription = "FuryCube G11 Gaming Mouse",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(175.dp),
+            )
+            // Corner micro-badges
+            Row(
+                modifier = Modifier.align(Alignment.TopStart),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    color = HubColors.SurfaceRaised,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, HubColors.BorderStrong),
+                ) {
+                    Text(
+                        "PAW3311 • $activeDpi DPI",
+                        color = HubColors.Text,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Image(
+                painter = painterResource(id = R.drawable.furycube_logo),
+                contentDescription = "FuryCube Logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .height(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
 fun InteractiveMouseDiagram(
     selectedSlot: Int,
     buttonIds: List<Int>,
@@ -112,6 +278,14 @@ fun InteractiveMouseDiagram(
 ) {
     val selectedCtrl = G11Tables.PHYSICAL_CONTROLS.firstOrNull { it.slot == selectedSlot }
     val selectedAction = G11Tables.BUTTON_ACTIONS[buttonIds.getOrNull(selectedSlot) ?: 0]?.label ?: "Disabled"
+
+    val pulseTransition = rememberInfiniteTransition(label = "hotspot")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.32f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "pulse",
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -122,8 +296,9 @@ fun InteractiveMouseDiagram(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(400f / 240f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(HubColors.Background),
+                .clip(RoundedCornerShape(12.dp))
+                .background(HubColors.Background)
+                .border(1.dp, HubColors.Border, RoundedCornerShape(12.dp)),
         ) {
             val wPx = constraints.maxWidth.toFloat()
             val hPx = constraints.maxHeight.toFloat()
@@ -147,7 +322,7 @@ fun InteractiveMouseDiagram(
                             }
                             if (hit != null) {
                                 val dist = hypot(tap.x - hit.normalizedX * size.width, tap.y - hit.normalizedY * size.height)
-                                if (dist <= 78f) onSelectSlot(hit.slot)
+                                if (dist <= 85f) onSelectSlot(hit.slot)
                             }
                         }
                     },
@@ -155,7 +330,14 @@ fun InteractiveMouseDiagram(
                 G11Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
                     val center = Offset(ctrl.normalizedX * wPx, ctrl.normalizedY * hPx)
                     val sel = ctrl.slot == selectedSlot
-                    val radius = if (sel) 24f else 20f
+                    if (sel) {
+                        drawCircle(
+                            color = HubColors.Accent.copy(alpha = 0.28f),
+                            radius = 27f * pulse,
+                            center = center,
+                        )
+                    }
+                    val radius = if (sel) 24f else 19f
                     drawCircle(
                         color = if (sel) HubColors.Accent else HubColors.Surface,
                         radius = radius,
@@ -165,20 +347,19 @@ fun InteractiveMouseDiagram(
                         color = if (sel) Color.White else Color(0xFFC8CCD2),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = if (sel) 4f else 2.5f),
+                        style = Stroke(width = if (sel) 4f else 2.2f),
                     )
                 }
             }
 
-            // Crisp text numbers inside each hotspot
             G11Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
                 val sel = ctrl.slot == selectedSlot
                 val dpX = (ctrl.normalizedX * maxWidth.value).dp
                 val dpY = (ctrl.normalizedY * maxHeight.value).dp
                 Box(
                     modifier = Modifier
-                        .padding(start = (dpX - 14.dp).coerceAtLeast(0.dp), top = (dpY - 14.dp).coerceAtLeast(0.dp))
-                        .size(28.dp)
+                        .padding(start = (dpX - 15.dp).coerceAtLeast(0.dp), top = (dpY - 15.dp).coerceAtLeast(0.dp))
+                        .size(30.dp)
                         .clip(CircleShape)
                         .clickable { onSelectSlot(ctrl.slot) },
                     contentAlignment = Alignment.Center,
@@ -194,13 +375,157 @@ fun InteractiveMouseDiagram(
         }
 
         if (selectedCtrl != null) {
+            Surface(
+                color = HubColors.AccentSoft,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, HubColors.Accent),
+            ) {
+                Text(
+                    text = "${selectedCtrl.number}. ${selectedCtrl.label}  ->  $selectedAction",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Interactive Fire Auto-Click Tester Pad: hold the pad on screen to see live clicks/sec ticks! */
+@Composable
+fun FireAutoClickTestPad(intervalMs: Int) {
+    var holding by remember { mutableStateOf(false) }
+    var clicks by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(holding, intervalMs) {
+        if (holding) {
+            clicks = 1
+            while (holding) {
+                delay(intervalMs.toLong().coerceAtLeast(10L))
+                clicks++
+            }
+        }
+    }
+
+    val bg by animateColorAsState(
+        targetValue = if (holding) HubColors.AccentSoft else HubColors.Background,
+        label = "padBg",
+    )
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (holding) HubColors.Accent else HubColors.BorderStrong),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        tryAwaitRelease()
+                        holding = false
+                    },
+                )
+            },
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    Icons.Outlined.TouchApp,
+                    contentDescription = null,
+                    tint = if (holding) HubColors.Accent else HubColors.Muted,
+                )
+                Column {
+                    Text(
+                        if (holding) "FIRING..." else "Hold here to preview Fire speed",
+                        color = HubColors.Text,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                    Text("${1000 / intervalMs.coerceAtLeast(10)} clicks/sec ($intervalMs ms)", color = HubColors.Muted, fontSize = 11.sp)
+                }
+            }
             Text(
-                text = "${selectedCtrl.number}. ${selectedCtrl.label}  ->  $selectedAction",
-                color = HubColors.Text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                "$clicks",
+                color = HubColors.Accent,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
             )
         }
+    }
+}
+
+/** Interactive DPI Touchpad Preview: drag finger inside the pad to visualize pointer travel vs DPI. */
+@Composable
+fun InteractiveDpiPad(activeDpi: Int) {
+    var pos by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    Surface(
+        color = HubColors.Background,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, HubColors.Border),
+        modifier = Modifier.fillMaxWidth().height(92.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(activeDpi) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val scale = (activeDpi / 4000f).coerceIn(0.3f, 3.2f)
+                            val nx = (pos.x + (drag.x / size.width) * scale).coerceIn(0.06f, 0.94f)
+                            val ny = (pos.y + (drag.y / size.height) * scale).coerceIn(0.15f, 0.85f)
+                            pos = Offset(nx, ny)
+                        }
+                    },
+            ) {
+                val p = Offset(pos.x * size.width, pos.y * size.height)
+                drawCircle(color = HubColors.Accent.copy(alpha = 0.25f), radius = 28f, center = p)
+                drawCircle(color = HubColors.Accent, radius = 12f, center = p)
+            }
+            Text(
+                "Drag here to feel $activeDpi DPI speed",
+                color = HubColors.Muted,
+                fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+            )
+        }
+    }
+}
+
+/** Animated radar pulse shown while scanning nearby Bluetooth G11 mice. */
+@Composable
+fun BleRadarPulse(scanning: Boolean) {
+    val tr = rememberInfiniteTransition(label = "bleRadar")
+    val p by tr.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+        label = "pulse",
+    )
+    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (scanning) {
+                drawCircle(
+                    color = HubColors.Accent.copy(alpha = (1f - p) * 0.7f),
+                    radius = size.minDimension * 0.5f * p,
+                    style = Stroke(width = 3f),
+                )
+            } else {
+                drawCircle(color = HubColors.BorderStrong, radius = size.minDimension * 0.44f, style = Stroke(width = 2f))
+            }
+        }
+        Icon(
+            Icons.Outlined.BluetoothSearching,
+            contentDescription = null,
+            tint = if (scanning) HubColors.Accent else HubColors.Text,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -223,37 +548,43 @@ fun LiveRgbPreviewBar(
     val base = Color(color.r, color.g, color.b)
     val brightFactor = if (mode == 1 || mode == 9) (brightness / 8f).coerceIn(0.2f, 1f) else 1f
     val colors: List<Color> = when (mode) {
-        0 -> List(6) { HubColors.SurfaceRaised }
-        1 -> List(6) { base.copy(alpha = brightFactor) }
+        0 -> List(8) { HubColors.SurfaceRaised }
+        1 -> List(8) { base.copy(alpha = brightFactor) }
         2, 4, 6 -> {
-            val pulse = (0.2f + 0.8f * (0.5f + 0.5f * sin(phase * 2f * PI.toFloat())))
+            val pulse = 0.2f + 0.8f * (0.5f + 0.5f * sin(phase * 2f * PI.toFloat()))
             val c = if (mode == 2) base else Color.hsv((phase * 360f) % 360f, 0.85f, 1f)
-            List(6) { c.copy(alpha = pulse) }
+            List(8) { c.copy(alpha = pulse) }
         }
         3, 5, 7, 10, 11 -> List(8) { idx ->
-            val hue = ((phase * 360f) + idx * 45f) % 360f
-            Color.hsv(hue, 0.85f, 0.95f)
+            Color.hsv(((phase * 360f) + idx * 45f) % 360f, 0.85f, 0.95f)
         }
-        8 -> List(6) { idx ->
-            val pos = ((phase * 6f).toInt()) % 6
-            if (idx == pos || idx == (pos + 1) % 6) base else HubColors.SurfaceRaised
+        8 -> List(8) { idx ->
+            val pos = ((phase * 8f).toInt()) % 8
+            if (idx == pos || idx == (pos + 1) % 8) base else HubColors.SurfaceRaised
         }
         else -> listOf(
             Color(255, 60, 60),
             Color(40, 230, 120),
             Color(94, 106, 210),
             Color(255, 190, 40),
+            Color(0, 210, 255),
+            Color(255, 80, 190),
+            Color(255, 60, 60),
+            Color(40, 230, 120),
         ).map { it.copy(alpha = brightFactor) }
     }
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(14.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(Brush.horizontalGradient(colors))
             .border(1.dp, HubColors.BorderStrong, RoundedCornerShape(7.dp)),
-    )
+    ) {
+        colors.forEach { seg ->
+            Box(modifier = Modifier.weight(1f).height(14.dp).background(seg))
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -467,4 +798,3 @@ fun PacketInspectorSheet(
         }
     }
 }
-

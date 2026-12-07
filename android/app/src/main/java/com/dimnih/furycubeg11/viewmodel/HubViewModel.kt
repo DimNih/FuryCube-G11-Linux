@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dimnih.furycubeg11.data.ProfileRepository
+import com.dimnih.furycubeg11.protocol.G11Encoding
 import com.dimnih.furycubeg11.protocol.G11Ids
 import com.dimnih.furycubeg11.protocol.G11Settings
 import com.dimnih.furycubeg11.protocol.G11Tables
 import com.dimnih.furycubeg11.protocol.MacroDef
 import com.dimnih.furycubeg11.protocol.MacroStep
 import com.dimnih.furycubeg11.protocol.RgbColor
+import com.dimnih.furycubeg11.transport.BleMouseCandidate
+import com.dimnih.furycubeg11.transport.BluetoothMouseTransport
 import com.dimnih.furycubeg11.transport.ConnectionStatus
 import com.dimnih.furycubeg11.transport.DiscoveredBridge
 import com.dimnih.furycubeg11.transport.LanBridgeTransport
@@ -35,6 +38,9 @@ data class HubUiState(
     val bridgePort: Int = 8765,
     val bridgePin: String = "",
     val discoveredBridges: List<DiscoveredBridge> = emptyList(),
+    val bleHasPermission: Boolean = false,
+    val bleScanning: Boolean = false,
+    val bleCandidates: List<BleMouseCandidate> = emptyList(),
     val profiles: List<String> = listOf("Default"),
     val activeProfile: String = "Default",
     val macros: List<MacroDef> = emptyList(),
@@ -54,6 +60,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { st -> st.copy(packetLogs = (listOf(entry) + st.packetLogs).take(80)) }
     }
 
+    private val bleTransport = BluetoothMouseTransport(app, appendLog)
     private val lanTransport = LanBridgeTransport(repo.bridgeHost, repo.bridgePort, repo.bridgePin, appendLog)
     private val usbTransport = UsbOtgTransport(app, appendLog)
     private val simTransport = SimulatorTransport(appendLog)
@@ -64,6 +71,8 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
             bridgeHost = repo.bridgeHost,
             bridgePort = repo.bridgePort,
             bridgePin = repo.bridgePin,
+            bleHasPermission = bleTransport.hasPermissions(),
+            bleCandidates = bleTransport.bondedCandidates(),
             profiles = repo.listProfiles(),
             activeProfile = repo.listProfiles().first(),
             macros = repo.loadMacros(),
@@ -85,7 +94,65 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun blePermissions(): Array<String> = bleTransport.requiredPermissions()
+
+    fun refreshBleState() {
+        _ui.update {
+            it.copy(
+                bleHasPermission = bleTransport.hasPermissions(),
+                bleCandidates = bleTransport.bondedCandidates(),
+            )
+        }
+        detect()
+    }
+
+    fun scanBle(includeAll: Boolean = false) {
+        if (_ui.value.bleScanning) return
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    bleScanning = true,
+                    bleHasPermission = bleTransport.hasPermissions(),
+                    error = null,
+                )
+            }
+            runCatching { bleTransport.scanNearby(durationMs = 3500L, includeAll = includeAll) }
+                .onSuccess { list ->
+                    _ui.update {
+                        it.copy(
+                            bleScanning = false,
+                            bleCandidates = list,
+                            message = if (list.isEmpty()) "No Bluetooth mice found nearby" else "Found ${list.size} Bluetooth device(s)",
+                        )
+                    }
+                }
+                .onFailure { exc ->
+                    _ui.update { it.copy(bleScanning = false, error = exc.message ?: "Bluetooth scan failed") }
+                }
+        }
+    }
+
+    fun connectBle(address: String) {
+        if (_ui.value.busyLabel != null) return
+        viewModelScope.launch {
+            _ui.update { it.copy(transportKind = TransportKind.BLUETOOTH_LE, busyLabel = "Connecting Bluetooth...", error = null) }
+            runCatching { bleTransport.connectToAddress(address) }
+                .onSuccess { st ->
+                    _ui.update { it.copy(status = st, busyLabel = null, message = "Connected to ${st.deviceLabel} via BLE") }
+                }
+                .onFailure { exc ->
+                    _ui.update { it.copy(busyLabel = null, error = exc.message ?: "BLE connection failed") }
+                }
+        }
+    }
+
+    fun disconnectBle() {
+        bleTransport.disconnect()
+        detect()
+    }
+
     private fun activeTransport(): MouseTransport = when (_ui.value.transportKind) {
+        TransportKind.BLUETOOTH_LE -> bleTransport
         TransportKind.LAN_BRIDGE -> lanTransport
         TransportKind.USB_OTG -> usbTransport
         TransportKind.SIMULATOR -> simTransport
@@ -307,6 +374,18 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cycleDpiStage() {
+        val cur = _ui.value.settings.activeDpiStage
+        val enabled = _ui.value.settings.dpiEnabled
+        for (offset in 1..8) {
+            val cand = ((cur - 1 + offset) % 8) + 1
+            if (enabled[cand - 1]) {
+                setActiveDpiStage(cand)
+                return
+            }
+        }
+    }
+
     fun toggleDpiStage(idx: Int, enabledValue: Boolean) {
         val cur = _ui.value.settings.dpiEnabled.toMutableList()
         cur[idx] = enabledValue
@@ -318,7 +397,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDpiValue(idx: Int, dpi: Int) {
-        val snapped = com.dimnih.furycubeg11.protocol.G11Encoding.snapDpi(dpi)
+        val snapped = G11Encoding.snapDpi(dpi)
         updateSettings { cfg ->
             val stages = cfg.dpiStages.toMutableList()
             stages[idx] = snapped
@@ -370,9 +449,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeMacroStep(index: Int) {
-        updateCurrentMacro { m ->
-            m.copy(steps = m.steps.filterIndexed { i, _ -> i != index })
-        }
+        updateCurrentMacro { m -> m.copy(steps = m.steps.filterIndexed { i, _ -> i != index }) }
     }
 
     fun uploadCurrentMacro() {
@@ -436,5 +513,9 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearLogs() = _ui.update { it.copy(packetLogs = emptyList()) }
     fun clearMessages() = _ui.update { it.copy(message = null, error = null) }
-}
 
+    override fun onCleared() {
+        bleTransport.disconnect()
+        super.onCleared()
+    }
+}
