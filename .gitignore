@@ -36,3 +36,5 @@ android/.idea/
 *.aab
 *.ap_
 *.dex
+*.jks
+*.keystore

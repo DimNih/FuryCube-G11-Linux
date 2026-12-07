@@ -1,6 +1,6 @@
 """FURYCUBE HUB for Linux: native configuration tool for the FuryCube G11 mouse."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # USB identifiers (recovered from FURYCUBE.exe, ``CMS_2_Page``)
 DONGLE_VENDOR_ID = 0x1D57
