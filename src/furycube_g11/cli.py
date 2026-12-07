@@ -251,6 +251,18 @@ def cmd_monitor(args) -> int:
         return 0
 
 
+def cmd_serve(args) -> int:
+    """Start the HTTP/UDP companion bridge for the Android app."""
+    from .bridge import serve_forever
+
+    return serve_forever(
+        host=args.host,
+        port=args.port,
+        discovery_port=args.discovery_port,
+        pin=args.pin,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the argument parser."""
     parser = argparse.ArgumentParser(
@@ -303,6 +315,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("monitor", help="dump raw input reports from a hidraw node")
     p.add_argument("device", help="e.g. /dev/hidraw3")
     p.set_defaults(func=cmd_monitor)
+
+    p = sub.add_parser("serve", help="run the LAN HTTP/UDP bridge for the Android companion app")
+    p.add_argument("--host", default="0.0.0.0", help="bind address (default 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8765, help="HTTP port (default 8765)")
+    p.add_argument(
+        "--discovery-port", type=int, default=8766, help="UDP discovery port (default 8766)"
+    )
+    p.add_argument("--pin", default=None, help="optional PIN required in X-Bridge-Pin header")
+    p.set_defaults(func=cmd_serve)
 
     return parser
 

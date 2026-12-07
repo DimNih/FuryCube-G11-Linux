@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.FuryCubeG11" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F1012</item>
+        <item name="android:statusBarColor">#0F1012</item>
+        <item name="android:navigationBarColor">#141516</item>
+    </style>
+</resources>
+
