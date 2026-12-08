@@ -247,17 +247,22 @@ def start_daemon(multiplier: int, fire_ms: int = 0) -> bool:
     stop_daemon()
     if multiplier <= 1 and fire_ms <= 0:
         return True
-    root = Path(__file__).resolve().parent.parent
+    pkg_root = str(Path(__file__).resolve().parent.parent)
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{pkg_root}{os.pathsep}{existing_pp}" if existing_pp else pkg_root
     subprocess.Popen(
         [
             sys.executable,
-            str(root / "g11ctl"),
+            "-m",
+            "furycube_g11",
             "scrolld",
             "--multiplier",
             str(int(multiplier)),
             "--fire-ms",
             str(int(fire_ms)),
         ],
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
